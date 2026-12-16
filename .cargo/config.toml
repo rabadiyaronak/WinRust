@@ -1,2 +1,10 @@
 [build]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Fork build settings (common/src/lib.rs `build_cfg`). Remove this block to build exactly as upstream.
+# Cargo reads this file for plugins/rust-search too (config is looked up in parent folders).
+[env]
+WINRUST_REPO = "rabadiyaronak/WinRust"
+WINRUST_UPDATE_KEY = "dcb4239a013621334fe6873debf237e0292027af1a7d9d95fbf3aa69753f3c46"
+WINRUST_AUTOUPDATE = "0"
+WINRUST_HARDENED = "1"

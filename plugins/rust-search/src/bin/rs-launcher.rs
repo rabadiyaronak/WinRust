@@ -448,8 +448,8 @@ fn store_catalog() -> Option<Vec<(winrust_common::mods::Entry, bool)>> {
         Some(l) => l,
         None => {
             let l = mods::catalog()?;
-            let signed = mods::fetch(&format!("{}verified.txt", mods::STORE))
-                .zip(mods::fetch(&format!("{}verified.sig", mods::STORE)))
+            let signed = mods::fetch(&format!("{}verified.txt", mods::store()))
+                .zip(mods::fetch(&format!("{}verified.sig", mods::store())))
                 .and_then(|(t, s)| signed::verified(t.as_bytes(), &s, signed::KEY))
                 .unwrap_or_default();
             *CHECKED.lock().unwrap() = Some(signed.into_iter().map(|(h, f)| (f, h)).collect());
@@ -547,7 +547,7 @@ unsafe fn quick_act(h: HWND, act: &str) {
         if add {
             let hw = h as isize;
             std::thread::spawn(move || {
-                let text = winrust_common::mods::fetch(&format!("{}{file}", winrust_common::mods::STORE));
+                let text = winrust_common::mods::fetch(&format!("{}{file}", winrust_common::mods::store()));
                 unsafe { PostMessageW(hw as HWND, WM_MODGOT, 0, Box::into_raw(Box::new((file, checked, text))) as isize) };
             });
         } else {

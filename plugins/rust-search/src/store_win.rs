@@ -370,7 +370,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
         }
         Some(Hit::NewMod) => new_mod(),
         Some(Hit::Folder) => quick_act(main, "mods"),
-        Some(Hit::Howto) => _ = ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(mods::HOWTO).as_ptr(), null(), null(), SW_SHOWNORMAL),
+        Some(Hit::Howto) => _ = ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&mods::howto()).as_ptr(), null(), null(), SW_SHOWNORMAL),
         _ => return,
     }
     InvalidateRect(h, null(), 0);

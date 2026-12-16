@@ -97,9 +97,15 @@ fn key(k: &str) -> Option<u32> {
 
 // ---------- the store ----------
 
-/// Where the store reads the catalog and the mod files: the repository's `mods/` folder on main.
-pub const STORE: &str = "https://raw.githubusercontent.com/Lemxy/WinRust/main/mods/";
-pub const HOWTO: &str = "https://github.com/Lemxy/WinRust/blob/main/mods/README.md";
+/// Where the store reads the catalog and the mod files: the repository's `mods/` folder on main
+/// (WINRUST_MODS_REPO, upstream by default: its moderator list is signed with upstream's key).
+pub fn store() -> String {
+    format!("https://raw.githubusercontent.com/{}/main/mods/", crate::build_cfg::mods_repo())
+}
+
+pub fn howto() -> String {
+    format!("https://github.com/{}/blob/main/mods/README.md", crate::build_cfg::mods_repo())
+}
 
 /// One line of `mods/index.txt`: `file.txt | Name | What it does | Author` (author optional).
 #[derive(Debug, PartialEq, Clone, Default)]
@@ -136,7 +142,7 @@ pub fn fetch(url: &str) -> Option<String> {
 }
 
 pub fn catalog() -> Option<Vec<Entry>> {
-    fetch(&format!("{STORE}index.txt")).map(|t| parse_index(&t))
+    fetch(&format!("{}index.txt", store())).map(|t| parse_index(&t))
 }
 
 pub fn installed(file: &str) -> bool {

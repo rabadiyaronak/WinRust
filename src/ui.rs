@@ -949,7 +949,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             repaint();
         }
         (_, ID_UPDATE) => {
-            let _ = Command::new("explorer.exe").arg(format!("{}/latest", update::BASE)).spawn();
+            let _ = Command::new("explorer.exe").arg(format!("{}/latest", update::base())).spawn();
         }
         (0, ID_EXPRESS | ID_CUSTOM | ID_SAFE) => {
             INSTALL_MODE.set(id);
