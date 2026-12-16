@@ -6,5 +6,7 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [env]
 WINRUST_REPO = "rabadiyaronak/WinRust"
 WINRUST_UPDATE_KEY = "dcb4239a013621334fe6873debf237e0292027af1a7d9d95fbf3aa69753f3c46"
-WINRUST_AUTOUPDATE = "0"
+# The SYSTEM auto-updater reads only WINRUST_REPO's releases and accepts only manifests signed with WINRUST_UPDATE_KEY
+# (published by .github/workflows/release.yml after the owner's approval). "0" builds without it.
+WINRUST_AUTOUPDATE = "1"
 WINRUST_HARDENED = "1"
