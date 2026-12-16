@@ -6,12 +6,19 @@ targets = ["x86_64-pc-windows-msvc"]
 version = 2
 yanked = "warn"
 unmaintained = "workspace" # only crates this repository depends on directly
-ignore = []
+ignore = [
+    # curve25519-dalek 4.x (via ed25519-dalek, which checks update and mod signatures): the bug is in the AVX-512
+    # backend, which needs nightly and is not compiled into these stable builds. The fix ships only in 5.x (a major
+    # upgrade). Remove this entry when ed25519-dalek moves to it.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only; not compiled on stable" },
+]
 
 [bans]
 multiple-versions = "warn"
-wildcards = "deny"
-allow-wildcard-paths = true # the workspace's own path dependencies
+# The only wildcard dependencies are the workspace's own path crates (winrust-common), which carry no version. Marking
+# every crate `publish = false` would let allow-wildcard-paths cover them, but touches 15 upstream Cargo.toml files on
+# every sync; `sources` below still pins every dependency to crates.io.
+wildcards = "allow"
 
 [sources]
 unknown-registry = "deny"

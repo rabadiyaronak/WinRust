@@ -20,6 +20,22 @@ const KEY: &str = match build_cfg::update_key() {
     None => include_str!("../../update-key.pub"),
 };
 
+const fn is_hex64(k: &str) -> bool {
+    let b = k.trim_ascii().as_bytes();
+    if b.len() != 64 {
+        return false;
+    }
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_hexdigit() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+const _: () = assert!(is_hex64(KEY), "WINRUST_UPDATE_KEY / update-key.pub must be 64 hex characters (an ed25519 public key)");
+
 /// The releases page the updater reads (WINRUST_REPO, upstream by default).
 pub(crate) fn base() -> String {
     format!("https://github.com/{}/releases", build_cfg::repo())
@@ -258,6 +274,12 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
 }
 
 fn enable() -> Result<(), String> {
+    if !build_cfg::autoupdate_built() {
+        // first, before anything below can fail: an upstream install's SYSTEM task would keep replacing this build's
+        // programs with upstream's. The "Installed apps" entry below is still written (uninstall from Settings).
+        let _ = run("schtasks", &["/delete", "/tn", TASK, "/f"]);
+        let _ = run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", "0", "/f"]);
+    }
     let me = env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(home()).map_err(|e| e.to_string())?;
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
@@ -271,9 +293,7 @@ fn enable() -> Result<(), String> {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
     }
     if !build_cfg::autoupdate_built() {
-        // the "Installed apps" entry above stays (uninstall from Settings); a task left by an earlier upstream install goes
-        let _ = run("schtasks", &["/delete", "/tn", TASK, "/f"]);
-        return Ok(());
+        return Ok(()); // the task was deleted at the top
     }
     if !autoupdate_enabled() {
         let _ = run("schtasks", &["/change", "/tn", TASK, "/disable"]);

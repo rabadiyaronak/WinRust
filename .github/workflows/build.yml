@@ -59,8 +59,9 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           manifest-path: ${{ matrix.manifest }}
+          arguments: --all-features --config deny.toml
           command: check
-          command-arguments: --config deny.toml advisories bans sources
+          command-arguments: advisories bans sources
 
   # Reported, not blocking yet: upstream code is not clippy-clean. Tighten once the count is down.
   clippy:
@@ -78,3 +79,6 @@ jobs:
       # clippy checks the workspace only: the launcher embeds payload\ (built by build-all), so it is left out here
       - name: Clippy
         run: cargo clippy --workspace --exclude plugin-launcher --all-targets
+      - name: Clippy (rust-search)
+        run: cargo clippy --all-targets
+        working-directory: plugins/rust-search
