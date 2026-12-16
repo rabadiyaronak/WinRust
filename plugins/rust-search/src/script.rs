@@ -151,6 +151,19 @@ pub fn perms_of(src: &str) -> Perms {
 }
 
 impl Perms {
+    /// What a mod no moderator checked may not ask for in a hardened build: typing keys (it could type commands into a
+    /// terminal), or the clipboard together with the network (it could send the clipboard away). `system` only reads
+    /// CPU, memory, battery and volume, so it stays allowed.
+    pub fn too_risky_unverified(&self) -> Option<&'static str> {
+        if self.keyboard {
+            Some("keyboard")
+        } else if self.clipboard && !self.net.is_empty() {
+            Some("clipboard + net")
+        } else {
+            None
+        }
+    }
+
     /// One line per permission, in words, for the store's install dialog.
     pub fn describe(&self) -> Vec<String> {
         let mut v = vec![];
@@ -902,6 +915,15 @@ command "Hello from my mod" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn risky_permissions_for_unverified_mods() {
+        assert_eq!(perms_of("// permissions: keyboard\n").too_risky_unverified(), Some("keyboard"));
+        assert_eq!(perms_of("// permissions: clipboard, net:api.example.com\n").too_risky_unverified(), Some("clipboard + net"));
+        assert_eq!(perms_of("// permissions: clipboard\n").too_risky_unverified(), None);
+        assert_eq!(perms_of("// permissions: system, windows, net:a.com\n").too_risky_unverified(), None);
+        assert_eq!(perms_of("let x = 1;\n").too_risky_unverified(), None);
+    }
     use std::sync::Mutex as M;
 
     #[derive(Default)]

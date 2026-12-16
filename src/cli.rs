@@ -169,6 +169,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             Some(i) if !(PLUGINS[i].installed)() => return { say(&tf!("{n} не установлен", "{n} is not installed", ja: "{n} はインストールされていません", pt: "{n} não está instalado", zh: "{n} 未安装", es: "{n} no está instalado", de: "{n} ist nicht installiert", fr: "{n} n’est pas installé", tr: "{n} inik değil", tw: "{n} 尚未安裝")); 0 },
             Some(i) => uninstall_plugin(i),
         },
+        ["version"] => Ok(update::about()),
         ["autoupdate"] => autoupdate(),
         ["autoupdate", "on"] => set_autoupdate(true),
         ["autoupdate", "off"] => set_autoupdate(false),

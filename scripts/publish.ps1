@@ -9,8 +9,12 @@ Set-Location (Split-Path $PSScriptRoot)
 
 function Fail($m) { git reset -q 2>&1 | Out-Null; Write-Host "publish: NOT pushed - $m" -ForegroundColor Yellow; exit 1 }
 
-if ((git remote get-url origin) -notmatch 'github\.com[/:]Lemxy/WinRust') { Fail 'origin is not Lemxy/WinRust' }
-if ((git branch --show-current) -ne 'main') { Fail 'not on main' }
+# The repository this checkout publishes to: `git config winrust.repo owner/name` in a fork, upstream otherwise.
+$repo = git config winrust.repo; if (-not $repo) { $repo = 'Lemxy/WinRust' }
+if ((git remote get-url origin) -notmatch ('github\.com[/:]' + [regex]::Escape($repo) + '(\.git)?/?$')) { Fail "origin is not $repo" }
+# the branch this checkout publishes: `git config winrust.branch custom` in a fork, main otherwise
+$branch = git config winrust.branch; if (-not $branch) { $branch = 'main' }
+if ((git branch --show-current) -ne $branch) { Fail "not on $branch" }
 if (-not (git status --porcelain)) { if (-not $Auto) { Write-Host 'publish: nothing to commit' }; exit 0 }
 
 git add -A 2>&1 | Out-Null
@@ -30,6 +34,6 @@ if (-not $Message) {
 }
 # No Co-Authored-By / assistant attribution: the repo owner asked for that.
 git commit -q -m $Message
-git push -q origin main
+git push -q origin $branch
 if ($LASTEXITCODE) { Fail 'git push failed' }
 Write-Host "publish: pushed - $Message"

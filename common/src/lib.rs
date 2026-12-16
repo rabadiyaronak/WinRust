@@ -31,6 +31,121 @@ pub mod tables;
 pub mod svc;
 pub mod wallpaper;
 
+/// Build-time settings for a fork, read with `option_env!` (set them in `.cargo/config.toml` under `[env]`).
+/// With none set, every program behaves exactly as the upstream build.
+///   WINRUST_REPO        "owner/name" whose GitHub releases the updater reads   (default Lemxy/WinRust)
+///   WINRUST_MODS_REPO   "owner/name" whose mods/ folder is the mod store       (default Lemxy/WinRust)
+///   WINRUST_UPDATE_KEY  64-hex ed25519 public key for update manifests         (default update-key.pub)
+///   WINRUST_AUTOUPDATE  "0" builds without the SYSTEM auto-update task
+///   WINRUST_HARDENED    "1" leaves out purge, Defender process exclusions, the VBS switch and risky unverified mods
+///   WINRUST_FORK_REV    digits appended to the version: v0.8.3 + "1" = v0.8.3.1
+pub mod build_cfg {
+    pub const UPSTREAM: &str = "Lemxy/WinRust";
+
+    /// `v` set and not empty.
+    pub const fn some(v: Option<&'static str>) -> Option<&'static str> {
+        match v {
+            Some(s) if !s.is_empty() => Some(s),
+            _ => None,
+        }
+    }
+
+    pub const fn is(v: Option<&str>, want: &str) -> bool {
+        let Some(v) = v else { return false };
+        let (a, b) = (v.as_bytes(), want.as_bytes());
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] != b[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    /// Digits only, 1..=9 of them: anything else is ignored (it ends up in a version compared as numbers).
+    pub const fn digits(v: Option<&'static str>) -> Option<&'static str> {
+        let Some(s) = some(v) else { return None };
+        let b = s.as_bytes();
+        if b.len() > 9 {
+            return None;
+        }
+        let mut i = 0;
+        while i < b.len() {
+            if !b[i].is_ascii_digit() {
+                return None;
+            }
+            i += 1;
+        }
+        Some(s)
+    }
+
+    pub const fn repo() -> &'static str {
+        match some(option_env!("WINRUST_REPO")) {
+            Some(r) => r,
+            None => UPSTREAM,
+        }
+    }
+
+    pub const fn mods_repo() -> &'static str {
+        match some(option_env!("WINRUST_MODS_REPO")) {
+            Some(r) => r,
+            None => UPSTREAM,
+        }
+    }
+
+    pub const fn update_key() -> Option<&'static str> {
+        some(option_env!("WINRUST_UPDATE_KEY"))
+    }
+
+    pub const fn autoupdate_built() -> bool {
+        !is(option_env!("WINRUST_AUTOUPDATE"), "0")
+    }
+
+    pub const fn hardened() -> bool {
+        is(option_env!("WINRUST_HARDENED"), "1")
+    }
+
+    pub const fn fork_rev() -> Option<&'static str> {
+        digits(option_env!("WINRUST_FORK_REV"))
+    }
+
+    /// The owner part of `repo()`, for the "Installed apps" publisher.
+    pub fn owner() -> &'static str {
+        repo().split('/').next().unwrap_or(UPSTREAM)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn unset_or_empty_means_upstream() {
+            assert_eq!(some(None), None);
+            assert_eq!(some(Some("")), None);
+            assert_eq!(some(Some("me/WinRust")), Some("me/WinRust"));
+        }
+
+        #[test]
+        fn flags_match_exactly() {
+            assert!(is(Some("0"), "0") && is(Some("1"), "1"));
+            assert!(!is(None, "0") && !is(Some("00"), "0") && !is(Some("true"), "1"));
+        }
+
+        #[test]
+        fn fork_rev_takes_digits_only() {
+            assert_eq!(digits(Some("12")), Some("12"));
+            assert_eq!(digits(Some("1a")), None);
+            assert_eq!(digits(Some("")), None);
+            assert_eq!(digits(Some("1234567890")), None);
+            assert_eq!(digits(None), None);
+        }
+    }
+}
+
 /// Console programs print the UI language, and Rust writes UTF-8: a console decodes those bytes with its output code page,
 /// which is 936 on a Chinese Windows, so every non-ASCII line would come out as noise. Switch this window's output code
 /// page to UTF-8. A pipe or a file is left alone: another program reads those bytes as UTF-8 anyway (rtaskmgr reads rs-du).

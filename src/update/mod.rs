@@ -11,9 +11,48 @@ mod swap;
 use manifest::{sha256_hex, verify, ver};
 use swap::swap_all;
 
+use winrust_common::build_cfg;
+
 /// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
-const KEY: &str = include_str!("../../update-key.pub");
-pub(crate) const BASE: &str = "https://github.com/Lemxy/WinRust/releases";
+/// A fork sets its own with WINRUST_UPDATE_KEY; update-key.pub stays upstream's (it also checks the mod store's list).
+const KEY: &str = match build_cfg::update_key() {
+    Some(k) => k,
+    None => include_str!("../../update-key.pub"),
+};
+
+const fn is_hex64(k: &str) -> bool {
+    let b = k.trim_ascii().as_bytes();
+    if b.len() != 64 {
+        return false;
+    }
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_hexdigit() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+const _: () = assert!(is_hex64(KEY), "WINRUST_UPDATE_KEY / update-key.pub must be 64 hex characters (an ed25519 public key)");
+
+/// `version`: what this build is and whom it trusts. Also what keeps the key in a build without updates (the optimizer
+/// would drop it with the updater), so the release workflow can check the exe carries the key the manifest is signed with.
+pub(crate) fn about() -> String {
+    format!(
+        "WinRust {}\nreleases: {}\nupdate key: {}\nautomatic updates: {}\nhardened: {}",
+        current(),
+        base(),
+        KEY.trim(),
+        if build_cfg::autoupdate_built() { "built in" } else { "not in this build" },
+        if build_cfg::hardened() { "yes" } else { "no" },
+    )
+}
+
+/// The releases page the updater reads (WINRUST_REPO, upstream by default).
+pub(crate) fn base() -> String {
+    format!("https://github.com/{}/releases", build_cfg::repo())
+}
 const TASK: &str = "WinRust-update";
 /// The "Installed apps" entry: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
 const ARP: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinRust";
@@ -68,6 +107,9 @@ fn sweep() {
 
 /// `autoupdate`: one check. Each file is on its own: a failed download leaves the others updated and itself as it was.
 pub(crate) fn autoupdate() -> Result<String, String> {
+    if !build_cfg::autoupdate_built() {
+        return Ok("autoupdate: disabled in this build (WINRUST_AUTOUPDATE=0)".into());
+    }
     if !autoupdate_enabled() {
         return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用").into());
     }
@@ -103,7 +145,7 @@ pub(crate) fn autoupdate() -> Result<String, String> {
 /// (version.txt is this copy's own version), this copy replaces installed plugins that differ from the ones it carries,
 /// once per version (plugins.txt). A plugin updated by hand afterwards (`update`, a dev build) is left alone.
 fn from_self(work: &Path) -> Result<String, String> {
-    let own = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let own = current().to_string();
     let read = |f: &str| fs::read_to_string(home().join(f)).map(|s| s.trim().to_string()).unwrap_or_default();
     let me = env::current_exe().ok().and_then(|p| p.canonicalize().ok());
     if read("version.txt") != own || read("plugins.txt") == own || me != self_exe().canonicalize().ok() {
@@ -133,18 +175,26 @@ fn from_self(work: &Path) -> Result<String, String> {
 pub(crate) static NEWER: Mutex<Option<String>> = Mutex::new(None);
 
 /// This build's version. Not the installed one: an old WinRust.exe then called itself new and hid the update (#311).
+/// A fork's release number (WINRUST_FORK_REV) is a fourth part: v0.8.3 + 1 = v0.8.3.1, above v0.8.3 and below v0.8.4.
 pub(crate) fn current() -> &'static str {
-    concat!("v", env!("CARGO_PKG_VERSION"))
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| match build_cfg::fork_rev() {
+        Some(r) => format!("v{}.{r}", env!("CARGO_PKG_VERSION")),
+        None => concat!("v", env!("CARGO_PKG_VERSION")).to_string(),
+    })
 }
 
 /// Asks GitHub for the latest signed manifest (only to compare versions, nothing is installed); remembers a newer one in `NEWER`.
 pub(crate) fn look_for_update() -> Option<String> {
+    if !build_cfg::autoupdate_built() {
+        return None; // a build without updates does not look for them either
+    }
     let work = env::temp_dir().join(format!("winrust-vercheck-{}", std::process::id()));
     fs::create_dir_all(&work).ok()?;
     let r = (|| {
         let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
-        fetch(&format!("{BASE}/latest/download/manifest.txt"), &mt).ok()?;
-        fetch(&format!("{BASE}/latest/download/manifest.sig"), &ms).ok()?;
+        fetch(&format!("{}/latest/download/manifest.txt", base()), &mt).ok()?;
+        fetch(&format!("{}/latest/download/manifest.sig", base()), &ms).ok()?;
         let m = verify(&fs::read(&mt).ok()?, &fs::read_to_string(&ms).ok()?, KEY).ok()?;
         (ver(&m.version)? > ver(current())?).then_some(m.version)
     })();
@@ -155,8 +205,8 @@ pub(crate) fn look_for_update() -> Option<String> {
 
 fn check(work: &Path) -> Result<String, String> {
     let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
-    fetch(&format!("{BASE}/latest/download/manifest.txt"), &mt)?;
-    fetch(&format!("{BASE}/latest/download/manifest.sig"), &ms)?;
+    fetch(&format!("{}/latest/download/manifest.txt", base()), &mt)?;
+    fetch(&format!("{}/latest/download/manifest.sig", base()), &ms)?;
     let text = fs::read(&mt).map_err(|e| e.to_string())?;
     let sig = fs::read_to_string(&ms).map_err(|e| e.to_string())?;
     let m = verify(&text, &sig, KEY)?;
@@ -185,7 +235,7 @@ fn check(work: &Path) -> Result<String, String> {
         }
         let tmp = work.join(name);
         // GitHub turns spaces in asset names into dots
-        let got = fetch(&format!("{BASE}/download/{}/{}", m.version, name.replace(' ', ".")), &tmp).and_then(|_| {
+        let got = fetch(&format!("{}/download/{}/{}", base(), m.version, name.replace(' ', ".")), &tmp).and_then(|_| {
             let b = fs::read(&tmp).map_err(|e| e.to_string())?;
             if sha256_hex(&b) == *sha { Ok(()) } else { Err(tf!("{name}: хеш не совпадает с манифестом", "{name}: hash does not match the manifest", ja: "{name}: ハッシュがマニフェストと一致しません", pt: "{name}: o hash não corresponde ao manifesto", zh: "{name}：哈希与清单不匹配", es: "{name}: el hash no coincide con el manifiesto", de: "{name}: Hash stimmt nicht mit dem Manifest überein", fr: "{name} : le hachage ne correspond pas au manifeste", tr: "{name}: hash değeri manifestoyla uyuşmuyor", tw: "{name}：雜湊值與資訊清單不符")) }
         });
@@ -212,13 +262,16 @@ pub(crate) fn updater_sync() {
     }
 }
 
-/// Whether automatic updates are enabled (HKLM\...\Uninstall\WinRust AutoUpdate != 0).
+/// Whether automatic updates are enabled (HKLM\...\Uninstall\WinRust AutoUpdate != 0). Never in a build made without them.
 pub(crate) fn autoupdate_enabled() -> bool {
-    out("reg", &["query", ARP, "/v", "AutoUpdate"]).ok().and_then(|s| i18n::reg::value(&s).map(|(_, d)| d != "0x0" && d != "0")).unwrap_or(true)
+    build_cfg::autoupdate_built() && out("reg", &["query", ARP, "/v", "AutoUpdate"]).ok().and_then(|s| i18n::reg::value(&s).map(|(_, d)| d != "0x0" && d != "0")).unwrap_or(true)
 }
 
 /// Turns automatic updates on or off: persists `AutoUpdate` in HKLM and enables or disables the scheduled task.
 pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
+    if on && !build_cfg::autoupdate_built() {
+        return Err("automatic updates are not part of this build (WINRUST_AUTOUPDATE=0): rebuild from the fork to update".into());
+    }
     run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     if on {
         let _ = enable();
@@ -234,6 +287,12 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
 }
 
 fn enable() -> Result<(), String> {
+    if !build_cfg::autoupdate_built() {
+        // first, before anything below can fail: an upstream install's SYSTEM task would keep replacing this build's
+        // programs with upstream's. The "Installed apps" entry below is still written (uninstall from Settings).
+        let _ = run("schtasks", &["/delete", "/tn", TASK, "/f"]);
+        let _ = run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", "0", "/f"]);
+    }
     let me = env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(home()).map_err(|e| e.to_string())?;
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
@@ -242,9 +301,12 @@ fn enable() -> Result<(), String> {
     }
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes");
-    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
+    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", current().trim_start_matches('v')), ("Publisher", "REG_SZ", build_cfg::owner()), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
+    }
+    if !build_cfg::autoupdate_built() {
+        return Ok(()); // the task was deleted at the top
     }
     if !autoupdate_enabled() {
         let _ = run("schtasks", &["/change", "/tn", TASK, "/disable"]);

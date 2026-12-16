@@ -1,0 +1,99 @@
+# Signed release of this fork: WinRust.exe + manifest.txt + manifest.sig (the format src/update reads).
+# Manual only, never on pull requests or tags (syncing with upstream brings upstream's v* tags), only from `custom`.
+#
+# Two jobs, so that no third-party code ever runs next to the signing key:
+#   build    builds and tests (crate build scripts and tests run here), read-only token, no secret, no environment
+#   publish  `release` environment: waits for the owner's approval; the only job that gets the key, an OIDC token and
+#            write access. It runs no cargo and no crate code: signing and checking are done by the runner's OpenSSL.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      fork_rev:
+        description: "Fork release number appended to the upstream version (v0.8.3 + 1 = v0.8.3.1)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/custom'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check input
+        env:
+          FORK_REV: ${{ inputs.fork_rev }}
+        run: if ($env:FORK_REV -notmatch '\A[1-9][0-9]{0,8}\z') { throw "fork_rev must be 1-9 digits without a leading zero, got '$env:FORK_REV'" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, toolchain pinned below
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      # No build cache: a release is built from scratch, so nothing cached by another run can end up in it.
+      - name: Build (hardened, with the fork version)
+        env:
+          WINRUST_FORK_REV: ${{ inputs.fork_rev }}
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+          if ($LASTEXITCODE) { throw 'build failed' }
+      - name: Test
+        run: |
+          cargo test --workspace
+          if ($LASTEXITCODE) { throw 'workspace tests failed' }
+          Push-Location plugins\rust-search
+          cargo test
+          if ($LASTEXITCODE) { throw 'rust-search tests failed' }
+          Pop-Location
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: target/release/plugin-launcher.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/custom'
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write # create the release and its tag
+      id-token: write # build provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: built
+      - name: Sign the manifest (OpenSSL only; checked against the key built into the exe)
+        id: sign
+        env:
+          FORK_REV: ${{ inputs.fork_rev }}
+          WINRUST_SIGNING_KEY_HEX: ${{ secrets.WINRUST_SIGNING_KEY_HEX }}
+        run: powershell -ExecutionPolicy Bypass -File scripts\ci-release.ps1 -ForkRev $env:FORK_REV -Exe built\plugin-launcher.exe -Out dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/WinRust.exe
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.sign.outputs.version }}
+        run: |
+          if (-not $env:VERSION) { throw 'no version from the signing step' }
+          gh release create $env:VERSION dist\WinRust.exe dist\manifest.txt dist\manifest.sig `
+            --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "WinRust $env:VERSION (fork)" --generate-notes
+          if ($LASTEXITCODE) { throw 'gh release create failed' }

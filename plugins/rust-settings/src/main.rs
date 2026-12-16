@@ -834,7 +834,9 @@ fn winrust_home() -> std::path::PathBuf {
 }
 
 fn winrust_version() -> String {
-    if let Ok(v) = std::fs::read_to_string(winrust_home().join("version.txt")) {
+    // only the auto-updater writes version.txt: in a build without it, one left by an earlier install would be stale
+    let from_updater = winrust_common::build_cfg::autoupdate_built().then(|| std::fs::read_to_string(winrust_home().join("version.txt")));
+    if let Some(Ok(v)) = from_updater {
         let v = v.trim();
         if !v.is_empty() {
             return v.to_string();
@@ -850,6 +852,9 @@ fn winrust_version() -> String {
 }
 
 fn winrust_autoupdate_on() -> Option<bool> {
+    if !winrust_common::build_cfg::autoupdate_built() {
+        return None; // no switch: this build has no automatic updates
+    }
     winrust_home().join("WinRust.exe").is_file().then(|| sys::dword(HKEY_LOCAL_MACHINE, WINRUST_ARP, "AutoUpdate") != Some(0))
 }
 
