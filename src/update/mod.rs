@@ -36,6 +36,19 @@ const fn is_hex64(k: &str) -> bool {
 }
 const _: () = assert!(is_hex64(KEY), "WINRUST_UPDATE_KEY / update-key.pub must be 64 hex characters (an ed25519 public key)");
 
+/// `version`: what this build is and whom it trusts. Also what keeps the key in a build without updates (the optimizer
+/// would drop it with the updater), so the release workflow can check the exe carries the key the manifest is signed with.
+pub(crate) fn about() -> String {
+    format!(
+        "WinRust {}\nreleases: {}\nupdate key: {}\nautomatic updates: {}\nhardened: {}",
+        current(),
+        base(),
+        KEY.trim(),
+        if build_cfg::autoupdate_built() { "built in" } else { "not in this build" },
+        if build_cfg::hardened() { "yes" } else { "no" },
+    )
+}
+
 /// The releases page the updater reads (WINRUST_REPO, upstream by default).
 pub(crate) fn base() -> String {
     format!("https://github.com/{}/releases", build_cfg::repo())

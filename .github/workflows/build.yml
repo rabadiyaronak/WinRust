@@ -80,5 +80,6 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --exclude plugin-launcher --all-targets
       - name: Clippy (rust-search)
+        if: ${{ !cancelled() }} # runs even when the workspace step reported errors
         run: cargo clippy --all-targets
         working-directory: plugins/rust-search
