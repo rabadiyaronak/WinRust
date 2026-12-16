@@ -132,6 +132,17 @@ fn vbs_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
 
 const DEF_PROCS: &[&str] = &["cargo.exe", "rustc.exe"];
 
+/// Process exclusions to add. None in a hardened build: Defender would skip every file these processes write, which
+/// includes whatever a dependency's build script drops on disk. The path exclusions (build caches, game libraries) stay.
+fn def_procs(hardened: bool) -> &'static [&'static str] {
+    if hardened { &[] } else { DEF_PROCS }
+}
+
+/// A hardened build does not turn off virtualization-based security / memory integrity (undo still works).
+fn refused(g: Group, hardened: bool) -> Option<&'static str> {
+    (hardened && g == Group::Vbs).then_some("vbs: turning off VBS / memory integrity is not part of this build (WINRUST_HARDENED=1); --undo still works")
+}
+
 const HOSTS_BEGIN: &str = "# >>> WinRust DNS block >>>";
 const HOSTS_END: &str = "# <<< WinRust DNS block <<<";
 
@@ -393,7 +404,7 @@ fn plan(g: Group) {
             for p in defender_paths() {
                 println!("{}", tf!("  исключить {0}", "  exclude {0}", ja: "  除外 {0}", pt: "  excluir {0}", zh: "  排除 {0}", es: "  excluir {0}", de: "  Ausschluss {0}", fr: "  exclusion {0}", tr: "  istisna {0}", p));
             }
-            for p in DEF_PROCS {
+            for p in def_procs(winrust_common::build_cfg::hardened()) {
                 println!("{}", tf!("  исключить процесс {0}", "  exclude process {0}", ja: "  除外プロセス {0}", pt: "  excluir processo {0}", zh: "  排除进程 {0}", es: "  excluir proceso {0}", de: "  Ausschluss Prozess {0}", fr: "  exclusion du processus {0}", tr: "  işlem istisnası {0}", p));
             }
         }
@@ -497,7 +508,7 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
 fn apply_defender(log: &mut Log) -> Result<u32, String> {
     let have = defender_exclusions()?;
     let paths: Vec<String> = defender_paths().into_iter().filter(|p| !have.contains(&p.to_lowercase())).collect();
-    let procs: Vec<&str> = DEF_PROCS.iter().copied().filter(|p| !have.contains(&p.to_lowercase())).collect();
+    let procs: Vec<&str> = def_procs(winrust_common::build_cfg::hardened()).iter().copied().filter(|p| !have.contains(&p.to_lowercase())).collect();
     if paths.is_empty() && procs.is_empty() {
         println!("{}", t!("пропуск новых исключений нет", "skip   nothing new to exclude", ja: "スキップ 新しく除外するものはありません", pt: "ignorar nada novo para excluir", zh: "跳过   没有新的排除项", es: "omite  nada nuevo que excluir", de: "überspr. keine neuen Ausschlüsse", fr: "ignoré   rien de nouveau à exclure", tr: "atla   yeni istisna yok"));
         return Ok(0);
@@ -539,6 +550,9 @@ fn apply_dns(log: &mut Log) -> Result<u32, String> {
 }
 
 fn apply(g: Group) -> Result<(), String> {
+    if let Some(e) = refused(g, winrust_common::build_cfg::hardened()) {
+        return Err(e.into());
+    }
     let path = undo_path(g);
     let dir = path.parent().unwrap();
     fs::create_dir_all(dir).map_err(|e| tf!("не удалось создать {}: {e} (запустите от администратора)", "cannot create {}: {e} (run as admin)", ja: "{} を作成できません: {e} (管理者として実行してください)", pt: "não foi possível criar {}: {e} (execute como administrador)", zh: "无法创建 {}：{e}（请以管理员身份运行）", es: "no se puede crear {}: {e} (ejecuta como administrador)", de: "{} kann nicht erstellt werden: {e} (als Administrator ausführen)", fr: "impossible de créer {} : {e} (exécutez en tant qu’administrateur)", tr: "{} oluşturulamadı: {e} (yönetici olarak aç)", dir.display()))?;
@@ -757,6 +771,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hardened_build_drops_process_exclusions_and_vbs() {
+        assert_eq!(def_procs(false), DEF_PROCS);
+        assert!(def_procs(true).is_empty());
+        assert!(refused(Group::Vbs, true).is_some());
+        assert!(refused(Group::Vbs, false).is_none());
+        assert!(refused(Group::Defender, true).is_none(), "path exclusions stay");
+    }
 
     #[test]
     fn undo_treats_only_a_missing_journal_as_success() {

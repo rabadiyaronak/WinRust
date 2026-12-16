@@ -358,6 +358,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             .collect(),
         Page::Boost => crate::boost::ALL
             .iter()
+            .filter(|&&id| crate::boost::shown(id, winrust_common::build_cfg::hardened()))
             .map(|&id| {
                 use crate::boost::State;
                 let st = crate::boost::state(id, d.is_admin);

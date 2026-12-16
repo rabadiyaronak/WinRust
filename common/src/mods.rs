@@ -166,9 +166,20 @@ pub fn remove(file: &str) -> Result<(), String> {
     std::fs::remove_file(d.join(file)).map_err(|e| e.to_string())
 }
 
+/// A command mod with `startup` lines runs programs at every logon without being asked.
+pub fn starts_at_logon(mods: &[Mod]) -> bool {
+    mods.iter().any(|m| matches!(m, Mod::Startup { .. }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_lines_are_found() {
+        assert!(starts_at_logon(&parse("startup Tool = t.exe\n")));
+        assert!(!starts_at_logon(&parse("hotkey Win+Shift+T = wt.exe\ncommand Say = x\n")));
+    }
 
     #[test]
     fn parses_lines() {

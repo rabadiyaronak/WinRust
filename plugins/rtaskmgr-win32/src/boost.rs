@@ -30,6 +30,11 @@ pub enum Id {
 
 pub const ALL: [Id; 11] = [Id::Game, Id::Work, Id::MemNow, Id::MemAuto, Id::Shell, Id::Updaters, Id::Defender, Id::Ntfs, Id::Dns, Id::Background, Id::Vbs];
 
+/// Whether the Speed page offers a switch. A hardened build has no "turn off VBS"; uninstall still undoes an old one.
+pub fn shown(id: Id, hardened: bool) -> bool {
+    !(hardened && id == Id::Vbs)
+}
+
 impl Id {
     pub fn key(self) -> &'static str {
         match self {
@@ -428,6 +433,7 @@ mod tests {
 
     #[test]
     fn keys_round_trip_and_lists_are_lower_case() {
+        assert!(!shown(Id::Vbs, true) && shown(Id::Vbs, false) && shown(Id::Defender, true));
         for id in ALL {
             assert_eq!(Id::from_key(id.key()), Some(id));
             assert!(!id.title().is_empty() && !id.desc().is_empty());

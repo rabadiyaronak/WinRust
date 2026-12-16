@@ -475,6 +475,17 @@ unsafe fn mod_got(h: HWND, file: &str, checked: bool, text: Option<String>) {
     if checked && CHECKED.lock().unwrap().as_ref().and_then(|c| c.get(file).cloned()) != Some(signed::sha256_hex(text.as_bytes())) {
         return note(&tf!("Мод {file} изменён после проверки модератором и не будет установлен.", "The mod {file} changed after the moderator checked it and will not be installed.", ja: "MOD {file} はモデレーターの確認後に変更されているため、インストールしません。", pt: "O mod {file} mudou depois da verificação do moderador e não será instalado.", zh: "模组 {file} 在审核后被修改过，不会安装。", es: "El mod {file} cambió después de que el moderador lo revisara y no se instalará.", de: "Der Mod {file} wurde nach der Prüfung durch den Moderator geändert und wird nicht installiert.", fr: "Le mod {file} a été modifié après sa vérification par un modérateur et ne sera pas installé.", tr: "{file} modu, moderatörün incelemesinden sonra değişmiş; yüklenmeyecek.", tw: "模組 {file} 在審核人員檢查後已遭修改，因此不會安裝。"), MB_ICONERROR);
     }
+    // a hardened fork build: an unchecked mod may not type keys, send the clipboard out, or start programs at logon
+    if !checked && winrust_common::build_cfg::hardened() {
+        let why = if file.ends_with(".rhai") {
+            script::check(&text).ok().and_then(|sc| sc.perms.too_risky_unverified()).map(|p| format!("asks for the \"{p}\" permission"))
+        } else {
+            mods::starts_at_logon(&mods::parse(&text)).then(|| "starts programs at logon".to_string())
+        };
+        if let Some(why) = why {
+            return note(&format!("The mod {file} is not checked by a moderator and {why}.\n\nThis WinRust build does not install such mods."), MB_ICONWARNING);
+        }
+    }
     let mark = if checked {
         t!("✓ Проверено модератором WinRust", "✓ Checked by a WinRust moderator", ja: "✓ WinRust モデレーターが確認済み", pt: "✓ Verificado por um moderador da WinRust", zh: "✓ 已由 WinRust 审核员审核", es: "✓ Revisado por un moderador de WinRust", de: "✓ Von einem WinRust-Moderator geprüft", fr: "✓ Vérifié par un modérateur WinRust", tr: "✓ WinRust moderatörü tarafından kontrol edildi", tw: "✓ 已由 WinRust 審核人員檢查")
     } else {
