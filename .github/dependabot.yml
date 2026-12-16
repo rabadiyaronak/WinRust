@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: custom
+    schedule:
+      interval: weekly
+  - package-ecosystem: cargo
+    directories: [/, /plugins/rust-search]
+    target-branch: custom
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

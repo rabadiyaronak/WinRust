@@ -1,0 +1,20 @@
+# cargo-deny (CI job `deny` in .github/workflows/build.yml): `cargo deny check --config deny.toml advisories bans sources`
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+version = 2
+yanked = "warn"
+unmaintained = "workspace" # only crates this repository depends on directly
+ignore = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true # the workspace's own path dependencies
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
